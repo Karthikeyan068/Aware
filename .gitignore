@@ -1,0 +1,22 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Personal / unrelated local files
+resume.tex
+resume.pdf
+test.pdf
+mit_panel_docs/
+csv_analysis.txt
+csv_deep_analysis.txt
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
