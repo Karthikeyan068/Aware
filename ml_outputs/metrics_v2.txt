@@ -1,0 +1,33 @@
+Dataset: 22145 rows
+Participants: 25
+Sessions: 150
+Features: 31
+
+OVERALL RESULTS:
+  Sensitivity: 0.969
+  Specificity: 0.986
+  AUC-ROC: 0.9984
+
+PER-CONTEXT RESULTS:
+  highway       sens=0.972  spec=0.986  FPR=0.014  n=7367
+  mixed         sens=0.000  spec=1.000  FPR=0.000  n=3750
+  rural         sens=0.970  spec=0.938  FPR=0.062  n=3628
+  stopped       sens=0.000  spec=1.000  FPR=0.000  n=545
+  urban         sens=0.963  spec=0.985  FPR=0.015  n=6855
+
+TOP 10 FEATURES:
+   1. reaction_latency               0.8040
+   2. resp_variability               0.0444
+   3. drive_duration                 0.0334
+   4. resp_stability                 0.0247
+   5. inactivity_duration            0.0198
+   6. steering_angle_std             0.0135
+   7. micro_correction_count         0.0097
+   8. steering_micro_pause           0.0077
+   9. pnn50                          0.0074
+  10. lane_deviation_sdlp            0.0072
+  11. hr_baseline_dev                0.0055
+  12. hr_slope                       0.0043
+  13. cop_shift                      0.0036
+  14. resp_amplitude                 0.0035
+  15. steering_variance              0.0023
