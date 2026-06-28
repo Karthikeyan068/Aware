@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AWARE — Driver Drowsiness Detection</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --bg-primary: #0a0e17;
+            --bg-secondary: #111827;
+            --bg-card: #1a2332;
+            --bg-card-hover: #1e2a3d;
+            --border: #2a3a50;
+            --text-primary: #e8edf5;
+            --text-secondary: #8899aa;
+            --text-muted: #556677;
+            --accent: #3b82f6;
+            --green: #10b981;
+            --green-glow: rgba(16, 185, 129, 0.3);
+            --yellow: #f59e0b;
+            --yellow-glow: rgba(245, 158, 11, 0.3);
+            --orange: #f97316;
+            --orange-glow: rgba(249, 115, 22, 0.3);
+            --red: #ef4444;
+            --red-glow: rgba(239, 68, 68, 0.4);
+            --radius: 12px;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Inter', sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Top sticky bar with scenario picker */
+        .header {
+            background: linear-gradient(135deg, var(--bg-secondary) 0%, var(--bg-card) 100%);
+            border-bottom: 1px solid var(--border);
+            padding: 16px 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            backdrop-filter: blur(20px);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        .header-brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .header-brand .logo {
+            width: 38px; height: 38px;
+            background: linear-gradient(135deg, var(--accent), #8b5cf6);
+            border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 18px; font-weight: 800; color: white;
+        }
+        .header-brand h1 {
+            font-size: 22px;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+        }
+        .header-brand h1 span { color: var(--accent); }
+        .header-subtitle {
+            font-size: 11px;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        .header-controls {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+        }
+        .scenario-select {
+            background: var(--bg-card);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 10px 16px;
+            font-family: inherit;
+            font-size: 13px;
+            cursor: pointer;
+            min-width: 260px;
+        }
+        .scenario-select:focus { outline: none; border-color: var(--accent); }
+        .btn {
+            padding: 10px 24px;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            border: none;
+            transition: all 0.2s;
+        }
+        .btn-start {
+            background: linear-gradient(135deg, var(--green), #059669);
+            color: white;
+        }
+        .btn-start:hover { transform: translateY(-1px); box-shadow: 0 4px 12px var(--green-glow); }
+        .btn-stop {
+            background: linear-gradient(135deg, var(--red), #dc2626);
+            color: white;
+        }
+        .btn-stop:hover { transform: translateY(-1px); box-shadow: 0 4px 12px var(--red-glow); }
+
+        /* Two-column dashboard grid */
+        .dashboard {
+            display: grid;
+            grid-template-columns: 320px 1fr;
+            grid-template-rows: auto 1fr;
+            gap: 20px;
+            padding: 20px 32px;
+            max-width: 1600px;
+            margin: 0 auto;
+        }
+
+        /* Left panel: radial gauge + session stats */
+        .gauge-panel {
+            grid-column: 1;
+            grid-row: 1 / 3;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 20px;
+            transition: all 0.3s;
+        }
+        .card-title {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: var(--text-secondary);
+            margin-bottom: 12px;
+            font-weight: 600;
+        }
+
+        .gauge-container {
+            position: relative;
+            width: 250px;
+            height: 250px;
+            margin: 0 auto 16px;
+        }
+        .gauge-svg { width: 100%; height: 100%; }
+        .gauge-bg {
+            fill: none;
+            stroke: var(--border);
+            stroke-width: 16;
+        }
+        .gauge-fill {
+            fill: none;
+            stroke-width: 16;
+            stroke-linecap: round;
+            transition: stroke-dashoffset 0.8s ease, stroke 0.3s;
+        }
+        .gauge-text {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+        }
+        .gauge-percent {
+            font-size: 48px;
+            font-weight: 800;
+            line-height: 1;
+            transition: color 0.3s;
+        }
+        .gauge-label {
+            font-size: 14px;
+            font-weight: 600;
+            margin-top: 6px;
+            letter-spacing: 2px;
+        }
+
+        /* Color-coded severity pill */
+        .alert-badge {
+            text-align: center;
+            padding: 12px;
+            border-radius: 8px;
+            font-weight: 700;
+            font-size: 16px;
+            letter-spacing: 2px;
+            transition: all 0.3s;
+        }
+        .alert-BASELINE { background: rgba(99, 102, 241, 0.2); color: #818cf8; border: 1px solid rgba(99, 102, 241, 0.3); }
+        .alert-STOPPED { background: rgba(107, 114, 128, 0.2); color: #9ca3af; border: 1px solid rgba(107, 114, 128, 0.3); }
+        .alert-ALERT { background: rgba(16, 185, 129, 0.15); color: var(--green); border: 1px solid rgba(16, 185, 129, 0.3); }
+        .alert-MILD { background: rgba(245, 158, 11, 0.15); color: var(--yellow); border: 1px solid rgba(245, 158, 11, 0.3); }
+        .alert-WARNING {
+            background: rgba(249, 115, 22, 0.15); color: var(--orange);
+            border: 1px solid rgba(249, 115, 22, 0.3);
+            animation: pulse-warning 1.5s ease-in-out infinite;
+        }
+        .alert-CRITICAL {
+            background: rgba(239, 68, 68, 0.25); color: var(--red);
+            border: 2px solid rgba(239, 68, 68, 0.5);
+            animation: pulse-critical 0.6s ease-in-out infinite;
+        }
+
+        @keyframes pulse-warning {
+            0%, 100% { box-shadow: 0 0 0 0 var(--orange-glow); }
+            50% { box-shadow: 0 0 20px 5px var(--orange-glow); }
+        }
+        @keyframes pulse-critical {
+            0%, 100% { box-shadow: 0 0 0 0 var(--red-glow); }
+            50% { box-shadow: 0 0 30px 10px var(--red-glow); }
+        }
+
+        /* Subtle red screen pulse for warning/critical alerts */
+        .flash-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(239, 68, 68, 0.15);
+            pointer-events: none;
+            opacity: 0;
+            z-index: 9999;
+            transition: opacity 0.2s;
+        }
+        .flash-overlay.active {
+            animation: flash 0.4s ease-in-out;
+        }
+        @keyframes flash {
+            0%, 100% { opacity: 0; }
+            50% { opacity: 1; }
+        }
+
+        /* Live trip metrics grid */
+        .info-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+        .info-item {
+            background: rgba(255,255,255,0.03);
+            border-radius: 8px;
+            padding: 10px 12px;
+        }
+        .info-item .label {
+            font-size: 10px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .info-item .value {
+            font-size: 16px;
+            font-weight: 700;
+            margin-top: 2px;
+        }
+
+        /* Highway / urban / rural pill */
+        .context-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .context-highway { background: rgba(59, 130, 246, 0.15); color: #60a5fa; }
+        .context-urban { background: rgba(245, 158, 11, 0.15); color: #fbbf24; }
+        .context-rural { background: rgba(16, 185, 129, 0.15); color: #34d399; }
+        .context-stopped { background: rgba(107, 114, 128, 0.15); color: #9ca3af; }
+
+        /* Right panel: probability timeline + 4 sensor charts */
+        .charts-area {
+            grid-column: 2;
+            grid-row: 1 / 3;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            grid-template-rows: auto 1fr 1fr;
+            gap: 16px;
+        }
+
+        .chart-probability { grid-column: 1 / 3; }
+        .chart-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 16px;
+        }
+        .chart-card canvas {
+            width: 100% !important;
+            height: 200px !important;
+        }
+        .chart-probability canvas { height: 180px !important; }
+        .chart-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+        .chart-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+        .chart-value {
+            font-size: 20px;
+            font-weight: 800;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Active sensor feed indicators */
+        .modality-grid {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .modality-badge {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 11px;
+            font-weight: 500;
+            background: rgba(16, 185, 129, 0.1);
+            color: var(--green);
+            border: 1px solid rgba(16, 185, 129, 0.2);
+        }
+        .modality-badge .dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: var(--green);
+        }
+        .modality-badge.inactive {
+            background: rgba(107, 114, 128, 0.1);
+            color: var(--text-muted);
+            border-color: rgba(107, 114, 128, 0.2);
+        }
+        .modality-badge.inactive .dot { background: var(--text-muted); }
+
+        /* Slide-down banner during the 5-min calibration phase */
+        .baseline-overlay {
+            position: fixed;
+            top: 68px; left: 0; right: 0;
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.95), rgba(139, 92, 246, 0.95));
+            padding: 16px 32px;
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            z-index: 50;
+            transition: all 0.5s;
+            backdrop-filter: blur(10px);
+        }
+        .baseline-overlay.hidden { transform: translateY(-100%); opacity: 0; pointer-events: none; }
+        .baseline-bar {
+            flex: 1;
+            height: 8px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 4px;
+            overflow: hidden;
+        }
+        .baseline-fill {
+            height: 100%;
+            background: white;
+            border-radius: 4px;
+            transition: width 0.5s;
+        }
+        .baseline-text {
+            font-size: 14px;
+            font-weight: 600;
+            color: white;
+            white-space: nowrap;
+        }
+
+        .scenario-desc {
+            font-size: 12px;
+            color: var(--text-secondary);
+            margin-top: 6px;
+            line-height: 1.4;
+        }
+    </style>
+</head>
+<body>
+    <div class="flash-overlay" id="flashOverlay"></div>
+
+    <!-- Calibration progress banner (first 5 sim mins) -->
+    <div class="baseline-overlay hidden" id="baselineOverlay">
+        <span class="baseline-text">⏱ CAPTURING BASELINE...</span>
+        <div class="baseline-bar"><div class="baseline-fill" id="baselineFill" style="width:0%"></div></div>
+        <span class="baseline-text" id="baselinePercent">0%</span>
+    </div>
+
+    <!-- Top control bar -->
+    <header class="header">
+        <div>
+            <div class="header-brand">
+                <div class="logo">A</div>
+                <h1><span>AWARE</span> — Drowsiness Detection</h1>
+            </div>
+            <p class="header-subtitle">Camera-Free Multi-Modal Driver Safety System</p>
+        </div>
+        <div class="header-controls">
+            <select class="scenario-select" id="scenarioSelect">
+                <option value="alert_highway">🟢 Alert — Highway (Day)</option>
+                <option value="drowsy_highway_night">🔴 Drowsy — Highway (Night)</option>
+                <option value="alert_urban">🟢 Alert — City Traffic (Day)</option>
+                <option value="drowsy_urban_night">🟠 Drowsy — City (Night)</option>
+                <option value="drowsy_rural_dawn">🔴 Drowsy — Rural (4 AM)</option>
+                <option value="microsleep_event">⚠️ Microsleep Event</option>
+            </select>
+            <button class="btn btn-start" id="btnStart" onclick="startSim()">▶ START</button>
+            <button class="btn btn-stop" id="btnStop" onclick="stopSim()" style="display:none">■ STOP</button>
+        </div>
+    </header>
+
+    <!-- Main two-column dashboard -->
+    <main class="dashboard">
+        <!-- Left column: gauge, trip info, sensor health, feature snapshot -->
+        <div class="gauge-panel">
+            <!-- Radial drowsiness probability gauge -->
+            <div class="card">
+                <div class="card-title">Drowsiness Probability</div>
+                <div class="gauge-container">
+                    <svg class="gauge-svg" viewBox="0 0 200 200">
+                        <circle class="gauge-bg" cx="100" cy="100" r="82"
+                                stroke-dasharray="386" stroke-dashoffset="96.5"
+                                transform="rotate(135 100 100)" />
+                        <circle class="gauge-fill" id="gaugeFill" cx="100" cy="100" r="82"
+                                stroke="#3b82f6" stroke-dasharray="386"
+                                stroke-dashoffset="289.5"
+                                transform="rotate(135 100 100)" />
+                    </svg>
+                    <div class="gauge-text">
+                        <div class="gauge-percent" id="gaugePercent">0%</div>
+                        <div class="gauge-label" id="gaugeLabel" style="color:var(--text-secondary)">IDLE</div>
+                    </div>
+                </div>
+                <div class="alert-badge alert-BASELINE" id="alertBadge">IDLE</div>
+            </div>
+
+            <!-- Current scenario & driving context -->
+            <div class="card">
+                <div class="card-title">Session Info</div>
+                <div id="scenarioDesc" class="scenario-desc" style="margin-bottom:12px">Select a scenario and press START</div>
+                <div class="info-grid">
+                    <div class="info-item">
+                        <div class="label">Drive Time</div>
+                        <div class="value" id="driveTime">0:00</div>
+                    </div>
+                    <div class="info-item">
+                        <div class="label">Context</div>
+                        <div class="value"><span class="context-badge context-highway" id="contextBadge">—</span></div>
+                    </div>
+                    <div class="info-item">
+                        <div class="label">Speed</div>
+                        <div class="value" id="vehicleSpeed">0 km/h</div>
+                    </div>
+                    <div class="info-item">
+                        <div class="label">Threshold</div>
+                        <div class="value" id="thresholdVal">—</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Which sensor streams are live right now -->
+            <div class="card">
+                <div class="card-title">Modality Health</div>
+                <div class="modality-grid">
+                    <div class="modality-badge" id="modSteering"><div class="dot"></div>Steering/CAN</div>
+                    <div class="modality-badge" id="modBCG"><div class="dot"></div>BCG (HR)</div>
+                    <div class="modality-badge" id="modPressure"><div class="dot"></div>Seat Pressure</div>
+                    <div class="modality-badge" id="modLane"><div class="dot"></div>Lane Dev.</div>
+                </div>
+            </div>
+
+            <!-- Top features from the latest 60s window -->
+            <div class="card">
+                <div class="card-title">Key Features (Current Window)</div>
+                <div id="featureList" style="font-size:12px; line-height:2; font-variant-numeric:tabular-nums;">
+                    <div style="color:var(--text-muted)">Waiting for data...</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right column: live Chart.js timelines -->
+        <div class="charts-area">
+            <!-- Model drowsiness probability vs calibrated threshold -->
+            <div class="chart-card chart-probability">
+                <div class="chart-header">
+                    <span class="chart-title">🧠 Drowsiness Probability Over Time</span>
+                    <span class="chart-value" id="probValue" style="color:var(--green)">0.00</span>
+                </div>
+                <canvas id="chartProb"></canvas>
+            </div>
+
+            <!-- Heart rate trend from BCG -->
+            <div class="chart-card">
+                <div class="chart-header">
+                    <span class="chart-title">❤️ Heart Rate</span>
+                    <span class="chart-value" id="hrValue" style="color:#f472b6">— bpm</span>
+                </div>
+                <canvas id="chartHR"></canvas>
+            </div>
+
+            <!-- Steering entropy trend -->
+            <div class="chart-card">
+                <div class="chart-header">
+                    <span class="chart-title">🎯 Steering Entropy</span>
+                    <span class="chart-value" id="steerValue" style="color:#60a5fa">—</span>
+                </div>
+                <canvas id="chartSteering"></canvas>
+            </div>
+
+            <!-- Respiration rate trend -->
+            <div class="chart-card">
+                <div class="chart-header">
+                    <span class="chart-title">🌬️ Respiration Rate</span>
+                    <span class="chart-value" id="respValue" style="color:#34d399">— br/min</span>
+                </div>
+                <canvas id="chartResp"></canvas>
+            </div>
+
+            <!-- Seat posture shift trend -->
+            <div class="chart-card">
+                <div class="chart-header">
+                    <span class="chart-title">💺 CoP Shift (Posture)</span>
+                    <span class="chart-value" id="pressValue" style="color:#fbbf24">— cm</span>
+                </div>
+                <canvas id="chartPressure"></canvas>
+            </div>
+        </div>
+    </main>
+
+    <!-- Placeholder audio tag for chime alerts -->
+    <audio id="alertChime" preload="auto">
+        <source src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=" type="audio/wav">
+    </audio>
+
+    <script>
+        // Shared Chart.js defaults — clean dark theme, zero clutter
+        const chartDefaults = {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: { duration: 300 },
+            plugins: { legend: { display: false } },
+            scales: {
+                x: { display: false },
+                y: {
+                    grid: { color: 'rgba(42,58,80,0.5)' },
+                    ticks: { color: '#556677', font: { size: 10 } }
+                }
+            },
+            elements: { point: { radius: 0 }, line: { tension: 0.3, borderWidth: 2 } }
+        };
+
+        function makeChart(id, label, color, minY, maxY) {
+            const ctx = document.getElementById(id).getContext('2d');
+            return new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: label,
+                        data: [],
+                        borderColor: color,
+                        backgroundColor: color + '20',
+                        fill: true,
+                    }]
+                },
+                options: {
+                    ...chartDefaults,
+                    scales: {
+                        ...chartDefaults.scales,
+                        y: { ...chartDefaults.scales.y, min: minY, max: maxY }
+                    }
+                }
+            });
+        }
+
+        // Probability timeline also plots the red decision threshold line
+        const ctxProb = document.getElementById('chartProb').getContext('2d');
+        const chartProb = new Chart(ctxProb, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [
+                    {
+                        label: 'P(Drowsy)',
+                        data: [],
+                        borderColor: '#3b82f6',
+                        backgroundColor: 'rgba(59,130,246,0.1)',
+                        fill: true,
+                        borderWidth: 3,
+                    },
+                    {
+                        label: 'Threshold',
+                        data: [],
+                        borderColor: '#ef4444',
+                        borderDash: [5, 5],
+                        borderWidth: 1.5,
+                        pointRadius: 0,
+                        fill: false,
+                    }
+                ]
+            },
+            options: {
+                ...chartDefaults,
+                scales: {
+                    ...chartDefaults.scales,
+                    y: { ...chartDefaults.scales.y, min: 0, max: 1, ticks: { ...chartDefaults.scales.y.ticks, stepSize: 0.2 } }
+                }
+            }
+        });
+
+        const chartHR = makeChart('chartHR', 'Heart Rate', '#f472b6', 40, 120);
+        const chartSteering = makeChart('chartSteering', 'Steering Entropy', '#60a5fa', 0, 7);
+        const chartResp = makeChart('chartResp', 'Respiration', '#34d399', 4, 25);
+        const chartPressure = makeChart('chartPressure', 'CoP Shift', '#fbbf24', 0, 10);
+
+        const MAX_POINTS = 30;
+        let tickInterval = null;
+        let tickCount = 0;
+        let lastLevel = 'IDLE';
+
+        // Animate the SVG arc gauge (75% sweep from 135 deg)
+        function updateGauge(prob, level) {
+            const maxArc = 289.5;  // 75% of circle
+            const minArc = 96.5;
+            const offset = maxArc - (prob * (maxArc - minArc));
+            document.getElementById('gaugeFill').setAttribute('stroke-dashoffset', offset);
+
+            const colors = {
+                BASELINE: '#818cf8', STOPPED: '#9ca3af',
+                ALERT: '#10b981', MILD: '#f59e0b',
+                WARNING: '#f97316', CRITICAL: '#ef4444', IDLE: '#3b82f6'
+            };
+            const c = colors[level] || colors.ALERT;
+            document.getElementById('gaugeFill').setAttribute('stroke', c);
+            document.getElementById('gaugePercent').style.color = c;
+            document.getElementById('gaugePercent').textContent = Math.round(prob * 100) + '%';
+            document.getElementById('gaugeLabel').textContent = level;
+            document.getElementById('gaugeLabel').style.color = c;
+
+            const badge = document.getElementById('alertBadge');
+            badge.textContent = level;
+            badge.className = 'alert-badge alert-' + level;
+        }
+
+        // Trigger a quick red edge flash when driver starts nodding off (thookam alert!)
+        function triggerFlash() {
+            const overlay = document.getElementById('flashOverlay');
+            overlay.classList.remove('active');
+            void overlay.offsetWidth;
+            overlay.classList.add('active');
+            setTimeout(() => overlay.classList.remove('active'), 500);
+        }
+
+        // Push latest point and cap history at MAX_POINTS so charts stay snappy
+        function addData(chart, label, value) {
+            chart.data.labels.push(label);
+            chart.data.datasets[0].data.push(value);
+            if (chart.data.labels.length > MAX_POINTS) {
+                chart.data.labels.shift();
+                chart.data.datasets[0].data.shift();
+            }
+            // Handle threshold line for prob chart
+            if (chart.data.datasets.length > 1) {
+                chart.data.datasets[1].data.push(null);
+                if (chart.data.datasets[1].data.length > MAX_POINTS) {
+                    chart.data.datasets[1].data.shift();
+                }
+            }
+            chart.update('none');
+        }
+
+        // mm:ss formatter for simulation clock
+        function formatTime(seconds) {
+            const m = Math.floor(seconds / 60);
+            const s = Math.floor(seconds % 60);
+            return m + ':' + String(s).padStart(2, '0');
+        }
+
+        // Render the 8 headline features in the side card
+        function updateFeatureList(features) {
+            if (!features || Object.keys(features).length === 0) return;
+            const keyFeatures = [
+                ['reaction_latency', 'Reaction Latency', 's'],
+                ['steering_entropy', 'Steering Entropy', 'bits'],
+                ['mean_hr', 'Heart Rate', 'bpm'],
+                ['mean_resp_rate', 'Resp Rate', 'br/min'],
+                ['cop_shift', 'CoP Shift', 'cm'],
+                ['vehicle_speed', 'Speed', 'km/h'],
+                ['inactivity_duration', 'Inactivity', 's'],
+                ['lane_deviation_sdlp', 'Lane Dev (SDLP)', 'm'],
+            ];
+            let html = '';
+            for (const [key, label, unit] of keyFeatures) {
+                const v = features[key];
+                if (v === undefined) continue;
+                const val = typeof v === 'number' ? v.toFixed(2) : v;
+                html += `<div style="display:flex;justify-content:space-between;border-bottom:1px solid rgba(42,58,80,0.3);padding:2px 0">
+                    <span style="color:var(--text-secondary)">${label}</span>
+                    <span style="font-weight:600">${val} <span style="color:var(--text-muted);font-size:10px">${unit}</span></span>
+                </div>`;
+            }
+            document.getElementById('featureList').innerHTML = html;
+        }
+
+        // Kick off or stop a simulation run — vandi start pannuvom
+        async function startSim() {
+            const scenario = document.getElementById('scenarioSelect').value;
+            await fetch('/api/start', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({scenario: scenario})
+            });
+
+            // Reset charts
+            [chartProb, chartHR, chartSteering, chartResp, chartPressure].forEach(c => {
+                c.data.labels = [];
+                c.data.datasets.forEach(ds => ds.data = []);
+                c.update('none');
+            });
+            tickCount = 0;
+            lastLevel = 'BASELINE';
+
+            document.getElementById('btnStart').style.display = 'none';
+            document.getElementById('btnStop').style.display = 'inline-block';
+            document.getElementById('scenarioSelect').disabled = true;
+
+            // Show scenario description
+            const descriptions = {
+                alert_highway: '🟢 Well-rested driver on a daytime highway. Should stay GREEN.',
+                drowsy_highway_night: '🔴 Sleep-deprived driver at 2 AM. Watch drowsiness climb.',
+                alert_urban: '🟢 Active city driving. High steering, frequent stops.',
+                drowsy_urban_night: '🟠 Drowsy driver navigating nighttime city streets.',
+                drowsy_rural_dawn: '🔴 Circadian nadir (4 AM). Worst-case drowsiness.',
+                microsleep_event: '⚠️ Sudden microsleep after prolonged driving. Watch for critical spike!',
+            };
+            document.getElementById('scenarioDesc').textContent = descriptions[scenario] || '';
+
+            tickInterval = setInterval(doTick, 2000);
+            doTick();
+        }
+
+        async function stopSim() {
+            clearInterval(tickInterval);
+            await fetch('/api/stop', {method: 'POST'});
+            document.getElementById('btnStart').style.display = 'inline-block';
+            document.getElementById('btnStop').style.display = 'none';
+            document.getElementById('scenarioSelect').disabled = false;
+            document.getElementById('baselineOverlay').classList.add('hidden');
+        }
+
+        // Poll backend every 2s to advance 30s of simulated driving
+        async function doTick() {
+            try {
+                const res = await fetch('/api/tick');
+                const d = await res.json();
+                if (!d.time_elapsed && d.time_elapsed !== 0) return;
+                tickCount++;
+
+                const prob = d.prediction.probability;
+                const level = d.prediction.level;
+                const timeLabel = formatTime(d.time_elapsed);
+
+                // Update gauge
+                updateGauge(prob, level);
+
+                // Probability color based on level
+                const probColors = { ALERT: '#10b981', MILD: '#f59e0b', WARNING: '#f97316', CRITICAL: '#ef4444', BASELINE: '#818cf8', STOPPED: '#9ca3af' };
+                const probColor = probColors[level] || '#3b82f6';
+                document.getElementById('probValue').style.color = probColor;
+                document.getElementById('probValue').textContent = prob.toFixed(3);
+                chartProb.data.datasets[0].borderColor = probColor;
+                chartProb.data.datasets[0].backgroundColor = probColor + '15';
+
+                // Add to charts
+                addData(chartProb, timeLabel, prob);
+                chartProb.data.datasets[1].data[chartProb.data.datasets[1].data.length - 1] = d.threshold;
+
+                if (d.raw_signals) {
+                    const hr = d.raw_signals.hr;
+                    const st = d.raw_signals.steering;
+                    const rp = d.raw_signals.respiration;
+                    const pr = d.raw_signals.pressure;
+                    if (hr.length > 0) {
+                        const latestHR = hr[hr.length - 1];
+                        addData(chartHR, timeLabel, latestHR);
+                        document.getElementById('hrValue').textContent = latestHR + ' bpm';
+                    }
+                    if (st.length > 0) {
+                        const latestSt = st[st.length - 1];
+                        addData(chartSteering, timeLabel, latestSt);
+                        document.getElementById('steerValue').textContent = latestSt.toFixed(2);
+                    }
+                    if (rp.length > 0) {
+                        const latestRp = rp[rp.length - 1];
+                        addData(chartResp, timeLabel, latestRp);
+                        document.getElementById('respValue').textContent = latestRp + ' br/min';
+                    }
+                    if (pr.length > 0) {
+                        const latestPr = pr[pr.length - 1];
+                        addData(chartPressure, timeLabel, latestPr);
+                        document.getElementById('pressValue').textContent = latestPr.toFixed(2) + ' cm';
+                    }
+                }
+
+                // Session info
+                document.getElementById('driveTime').textContent = formatTime(d.time_elapsed);
+                document.getElementById('vehicleSpeed').textContent = (d.features.vehicle_speed || 0).toFixed(0) + ' km/h';
+                document.getElementById('thresholdVal').textContent = d.threshold.toFixed(2);
+
+                // Context badge
+                const ctxBadge = document.getElementById('contextBadge');
+                const road = d.road_context || 'highway';
+                ctxBadge.textContent = road.charAt(0).toUpperCase() + road.slice(1);
+                ctxBadge.className = 'context-badge context-' + road;
+
+                // Modality health
+                const f = d.features;
+                document.getElementById('modSteering').className = 'modality-badge';
+                document.getElementById('modBCG').className = 'modality-badge';
+                document.getElementById('modPressure').className = 'modality-badge';
+                document.getElementById('modLane').className = f.lane_deviation_sdlp > 0 ? 'modality-badge' : 'modality-badge inactive';
+
+                // Baseline overlay
+                const baseOverlay = document.getElementById('baselineOverlay');
+                if (d.phase === 'baseline') {
+                    baseOverlay.classList.remove('hidden');
+                    document.getElementById('baselineFill').style.width = d.baseline_progress + '%';
+                    document.getElementById('baselinePercent').textContent = Math.round(d.baseline_progress) + '%';
+                } else {
+                    baseOverlay.classList.add('hidden');
+                }
+
+                // Feature list
+                updateFeatureList(d.features);
+
+                // Flash on transitions to WARNING/CRITICAL
+                if ((level === 'WARNING' || level === 'CRITICAL') && lastLevel !== level) {
+                    triggerFlash();
+                }
+                // Continuous flash for CRITICAL
+                if (level === 'CRITICAL' && tickCount % 2 === 0) {
+                    triggerFlash();
+                }
+
+                lastLevel = level;
+
+                // Session complete
+                if (d.session_complete) {
+                    stopSim();
+                    document.getElementById('gaugeLabel').textContent = 'SESSION DONE';
+                }
+
+            } catch (e) { console.error('Tick error:', e); }
+        }
+    </script>
+</body>
+</html>
